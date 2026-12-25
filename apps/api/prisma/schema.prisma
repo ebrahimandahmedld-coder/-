@@ -1,0 +1,391 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  CUSTOMER
+  ADMIN
+  STAFF
+  DELIVERY
+}
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+enum OrderType {
+  DELIVERY
+  PICKUP
+  DINE_IN
+}
+enum PaymentMethod {
+  CASH
+  CARD
+}
+enum PaymentStatus {
+  UNPAID
+  PAID
+  REFUNDED
+  FAILED
+}
+enum DiscountType {
+  PERCENT
+  FIXED
+}
+enum TableStatus {
+  AVAILABLE
+  OCCUPIED
+  RESERVED
+}
+enum ReservationStatus {
+  PENDING
+  CONFIRMED
+  CANCELLED
+  COMPLETED
+}
+
+/// المستخدمون: العملاء والموظفون والأدمن (الدور في role). tokenVersion/failedLogins/lockedUntil لأمان الجلسات والدخول.
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  role         Role     @default(CUSTOMER)
+  isActive     Boolean  @default(true)
+  // أمان الجلسات: رفع tokenVersion يُبطل كل الـ refresh tokens القديمة (تغيير كلمة المرور / خروج من كل الأجهزة)
+  tokenVersion Int      @default(0)
+  // حماية من تخمين كلمة المرور: 5 محاولات فاشلة تقفل الحساب 15 دقيقة
+  failedLogins Int      @default(0)
+  lockedUntil  DateTime?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  deletedAt    DateTime?
+
+  addresses     Address[]
+  orders        Order[]
+  reservations  Reservation[]
+  reviews       Review[]
+  notifications Notification[]
+  favorites     Favorite[]
+  cart          Cart?
+}
+
+/// عناوين التوصيل المحفوظة للمستخدم (حد أقصى 10).
+model Address {
+  id        String  @id @default(cuid())
+  userId    String
+  label     String
+  street    String
+  city      String
+  area      String?
+  notes     String?
+  latitude  Float?
+  longitude Float?
+  isDefault Boolean @default(false)
+  user      User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// أقسام المنيو (مقبلات، مشويات...). الحذف ناعم عبر deletedAt.
+model Category {
+  id          String   @id @default(cuid())
+  name        String
+  nameAr      String
+  slug        String   @unique
+  description String?
+  imageUrl    String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  deletedAt   DateTime?
+  items       MenuItem[]
+
+  @@index([isActive, sortOrder])
+}
+
+/// أصناف المنيو. السعر بالقاعدة هو السعر الحالي فقط؛ الطلبات القديمة تحتفظ بنسخة سعرها في OrderItem. rating/ratingCount يُحدَّثان تلقائياً مع كل تقييم.
+model MenuItem {
+  id              String   @id @default(cuid())
+  categoryId      String
+  name            String
+  nameAr          String
+  slug            String   @unique
+  description     String?
+  price           Decimal  @db.Decimal(10, 2)
+  imageUrl        String?
+  calories        Int?
+  preparationTime Int?     // بالدقائق
+  isAvailable     Boolean  @default(true)
+  isFeatured      Boolean  @default(false)
+  isVegetarian    Boolean  @default(false)
+  isSpicy         Boolean  @default(false)
+  rating          Float    @default(0)
+  ratingCount     Int      @default(0)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  deletedAt       DateTime?
+
+  category   Category        @relation(fields: [categoryId], references: [id])
+  variants   ItemVariant[]
+  addons     MenuItemAddon[]
+  orderItems OrderItem[]
+  reviews    Review[]
+  favorites  Favorite[]
+
+  @@index([categoryId])
+  @@index([isAvailable, isFeatured])
+  @@index([deletedAt])
+  @@index([createdAt])
+}
+
+/// أحجام الصنف (وسط/كبير) مع فرق السعر عن السعر الأساسي.
+model ItemVariant {
+  id              String   @id @default(cuid())
+  menuItemId      String
+  name            String
+  priceDifference Decimal  @default(0) @db.Decimal(10, 2)
+  menuItem        MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@index([menuItemId])
+}
+
+/// إضافات يمكن ربطها بعدة أصناف (جبنة إضافية، صوص...).
+model Addon {
+  id          String  @id @default(cuid())
+  name        String
+  price       Decimal @db.Decimal(10, 2)
+  isAvailable Boolean @default(true)
+  items       MenuItemAddon[]
+}
+
+/// جدول ربط (many-to-many) بين الأصناف والإضافات.
+model MenuItemAddon {
+  menuItemId String
+  addonId    String
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+  addon      Addon    @relation(fields: [addonId], references: [id], onDelete: Cascade)
+
+  @@id([menuItemId, addonId])
+}
+
+/// كوبونات الخصم: نسبة أو مبلغ ثابت، مع حد أدنى وعدد استعمالات وتواريخ صلاحية. usedCount يُزاد داخل معاملة الطلب.
+model Coupon {
+  id            String       @id @default(cuid())
+  code          String       @unique
+  description   String?
+  discountType  DiscountType
+  discountValue Decimal      @db.Decimal(10, 2)
+  minOrderValue Decimal      @default(0) @db.Decimal(10, 2)
+  maxUses       Int?
+  usedCount     Int          @default(0)
+  startsAt      DateTime?
+  expiresAt     DateTime?
+  isActive      Boolean      @default(true)
+  orders        Order[]
+}
+
+/// الطلبات. كل المبالغ تُحسب في السيرفر. paymentStatus يتغير بإشعار البوابة (كارت) أو بالتسليم (كاش).
+model Order {
+  id              String        @id @default(cuid())
+  orderNumber     String        @unique
+  userId          String
+  couponId        String?
+  status          OrderStatus   @default(PENDING)
+  type            OrderType
+  customerPhone   String
+  deliveryAddress String?
+  subtotal        Decimal       @db.Decimal(10, 2)
+  discount        Decimal       @default(0) @db.Decimal(10, 2)
+  deliveryFee     Decimal       @default(0) @db.Decimal(10, 2)
+  tax             Decimal       @default(0) @db.Decimal(10, 2)
+  total           Decimal       @db.Decimal(10, 2)
+  paymentMethod   PaymentMethod @default(CASH)
+  paymentStatus   PaymentStatus @default(UNPAID)
+  notes           String?
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  user     User        @relation(fields: [userId], references: [id])
+  coupon   Coupon?     @relation(fields: [couponId], references: [id])
+  items    OrderItem[]
+  payments Payment[]
+  reviews  Review[]
+
+  @@index([userId, createdAt])
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+// لقطة (Snapshot) من الاسم والسعر وقت الطلب حتى لا تتأثر الطلبات القديمة بتغيير المنيو
+/// بنود الطلب مع نسخة (Snapshot) من الاسم والسعر والإضافات وقت الطلب، فلا تتأثر الطلبات القديمة بتعديل المنيو.
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  menuItemId  String
+  name        String
+  variantName String?
+  addons      Json    @default("[]")
+  unitPrice   Decimal @db.Decimal(10, 2)
+  quantity    Int
+  notes       String?
+  order       Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem    MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+  @@index([menuItemId])
+}
+
+/// محاولات/سجلات الدفع لكل طلب (المزوّد، رقم العملية، الحالة).
+model Payment {
+  id            String        @id @default(cuid())
+  orderId       String
+  provider      String
+  transactionId String?
+  amount        Decimal       @db.Decimal(10, 2)
+  status        PaymentStatus @default(UNPAID)
+  createdAt     DateTime      @default(now())
+  order         Order         @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+/// طاولات المطعم (للحجز).
+model DiningTable {
+  id           String        @id @default(cuid())
+  number       Int           @unique
+  capacity     Int
+  status       TableStatus   @default(AVAILABLE)
+  reservations Reservation[]
+}
+
+/// حجوزات الطاولات. userId اختياري (يمكن للزائر الحجز).
+model Reservation {
+  id        String            @id @default(cuid())
+  userId    String?
+  tableId   String?
+  guestName String
+  phone     String
+  guests    Int
+  date      DateTime          @db.Date
+  time      String
+  status    ReservationStatus @default(PENDING)
+  notes     String?
+  createdAt DateTime          @default(now())
+  user      User?             @relation(fields: [userId], references: [id])
+  table     DiningTable?      @relation(fields: [tableId], references: [id])
+
+  @@index([date, status])
+  @@index([userId])
+}
+
+/// تقييمات الأصناف: مسموحة لمن استلم الصنف فقط، وتقييم واحد لكل (مستخدم، صنف، طلب).
+model Review {
+  id         String   @id @default(cuid())
+  userId     String
+  menuItemId String
+  orderId    String?
+  rating     Int
+  comment    String?
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id])
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+  order      Order?   @relation(fields: [orderId], references: [id])
+
+  @@index([menuItemId, createdAt])
+  @@unique([userId, menuItemId, orderId])
+}
+
+/// الأصناف المفضلة للمستخدم (مفتاح مركّب).
+model Favorite {
+  userId     String
+  menuItemId String
+  createdAt  DateTime @default(now())
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  @@id([userId, menuItemId])
+}
+
+/// فروع المطعم. openingHours بصيغة JSON مرنة.
+model Branch {
+  id           String  @id @default(cuid())
+  name         String
+  address      String
+  phone        String
+  openingHours Json
+  isActive     Boolean @default(true)
+}
+
+/// إعدادات المطعم كأزواج مفتاح/قيمة (الضريبة، رسوم التوصيل، الاسم...) تُعدَّل من لوحة الأدمن.
+model Setting {
+  key   String @id
+  value String
+}
+
+/// إشعارات داخل الموقع للمستخدم (مثل تغير حالة الطلب).
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  title     String
+  body      String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead])
+}
+
+/// بانرات إعلانية في الصفحة الرئيسية.
+model Banner {
+  id        String  @id @default(cuid())
+  title     String
+  imageUrl  String?
+  link      String?
+  sortOrder Int     @default(0)
+  isActive  Boolean @default(true)
+}
+
+/// رسائل نموذج تواصل معنا.
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String
+  phone     String?
+  message   String
+  isRead    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@index([isRead, createdAt])
+}
+
+// سلة محفوظة على السيرفر (تُدمج مع سلة المتصفح عند تسجيل الدخول)
+/// سلة محفوظة على السيرفر (JSON) للمسجلين.
+model Cart {
+  userId    String   @id
+  items     Json     @default("[]")
+  updatedAt DateTime @updatedAt
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// سجل تدقيق: كل عملية تعديل في لوحة الإدارة (من فعلها ومتى وماذا) — للمراجعة عند أي مشكلة
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  method    String
+  path      String
+  status    Int
+  meta      Json?
+  createdAt DateTime @default(now())
+
+  @@index([userId, createdAt])
+  @@index([createdAt])
+}

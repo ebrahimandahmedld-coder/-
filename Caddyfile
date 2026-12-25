@@ -1,0 +1,15 @@
+# HTTPS تلقائي (شهادات Let's Encrypt) — يلزم أن يشير الدومين إلى IP السيرفر
+{$DOMAIN} {
+	encode gzip zstd
+	reverse_proxy web:3000
+}
+www.{$DOMAIN} {
+	redir https://{$DOMAIN}{uri} permanent
+}
+api.{$DOMAIN} {
+	encode gzip zstd
+	# flush_interval -1 ضروري ليصل البث المباشر (SSE) للأدمن فوراً
+	reverse_proxy api:4000 {
+		flush_interval -1
+	}
+}

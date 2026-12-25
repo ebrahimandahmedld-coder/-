@@ -1,0 +1,87 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* هوية "سفرة": زليج نيلي + زعفران + أبيض جيري. لا بيج ولا طوبي. */
+:root {
+  --bg: 246 247 243;        /* أبيض جيري */
+  --surface: 255 255 255;
+  --ink: 22 24 29;
+  --muted: 98 104 114;
+  --line: 218 221 214;
+  --brand: 27 51 88;        /* نيلي الزليج */
+  --on-brand: 246 247 243;
+  --accent: 227 167 47;     /* زعفران */
+  --danger: 158 43 63;      /* رمان */
+}
+
+/* الوضع الليلي: يُطبَّق (1) يدوياً عبر data-theme="dark" من زر التبديل، أو (2) تلقائياً من إعداد الجهاز
+   ما لم يختر المستخدم النهاري صراحةً (data-theme="light"). عدّل ألوان الليل في الموضعين معاً. */
+:root[data-theme='dark'] {
+  --bg: 17 21 29; --surface: 26 32 44; --ink: 238 240 235; --muted: 154 162 176;
+  --line: 45 54 70; --brand: 94 135 196; --on-brand: 12 16 24; --accent: 235 181 64; --danger: 226 107 128;
+  color-scheme: dark;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']):not([data-theme='dark']) {
+    --bg: 17 21 29; --surface: 26 32 44; --ink: 238 240 235; --muted: 154 162 176;
+    --line: 45 54 70; --brand: 94 135 196; --on-brand: 12 16 24; --accent: 235 181 64; --danger: 226 107 128;
+    color-scheme: dark;
+  }
+}
+:root[data-theme='light'] { color-scheme: light; }
+
+html { scroll-padding-top: 5rem; scroll-behavior: smooth; }
+body { background: rgb(var(--bg)); color: rgb(var(--ink)); font-family: var(--font-body), system-ui, sans-serif; line-height: 1.75; }
+:focus-visible { outline: 3px solid rgb(var(--accent)); outline-offset: 2px; border-radius: 4px; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }
+
+/* ---------- الحركة (كلها تُلغى تلقائياً لمن يفضّل تقليل الحركة) ---------- */
+@keyframes fadeUp { from { opacity: 0; transform: translateY(18px); } to { opacity: 1; transform: none; } }
+@keyframes drift { to { background-position: 64px 64px; } }
+@keyframes bump { 0% { transform: scale(1); } 40% { transform: scale(1.4); } 100% { transform: scale(1); } }
+@keyframes slideUp { from { opacity: 0; transform: translateY(24px); } to { opacity: 1; transform: none; } }
+@keyframes shimmer { to { background-position: -200% 0; } }
+@keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.15); } 100% { transform: scale(1); } }
+
+.fade-up { animation: fadeUp .7s cubic-bezier(.2, .7, .2, 1) both; }
+.tile-animate { animation: drift 30s linear infinite; }
+.bump { animation: bump .35s ease; }
+.slide-up { animation: slideUp .35s ease both; }
+.pop { animation: pop .3s ease; }
+.skeleton { background: linear-gradient(90deg, rgb(var(--line) / .5) 25%, rgb(var(--line) / .9) 50%, rgb(var(--line) / .5) 75%); background-size: 200% 100%; animation: shimmer 1.4s linear infinite; }
+
+/* ظهور العناصر عند التمرير (Reveal.tsx يضيف reveal ثم in) */
+@media (prefers-reduced-motion: no-preference) {
+  .reveal { opacity: 0; transform: translateY(18px); transition: opacity .6s ease, transform .6s cubic-bezier(.2, .7, .2, 1); }
+  .reveal.in { opacity: 1; transform: none; }
+}
+/* انتقال ناعم للألوان لحظة تبديل الوضع الليلي/النهاري فقط */
+.theme-fade, .theme-fade *, .theme-fade *::before, .theme-fade *::after { transition: background-color .35s ease, color .35s ease, border-color .35s ease !important; }
+
+.card-hover { transition: transform .25s ease, box-shadow .25s ease, border-color .25s ease; }
+.card-hover:hover { transform: translateY(-4px); box-shadow: 0 14px 30px -14px rgb(var(--ink) / .35); border-color: rgb(var(--brand)); }
+
+/* نمط الزليج — العنصر المميز الوحيد في التصميم */
+.tile {
+  background-color: rgb(var(--brand));
+  background-image:
+    radial-gradient(circle at 50% 50%, rgb(var(--accent)) 0 5px, transparent 6px),
+    conic-gradient(from 45deg at 50% 50%, transparent 0 25%, rgb(255 255 255 / .09) 0 50%, transparent 0 75%, rgb(255 255 255 / .09) 0);
+  background-size: 32px 32px;
+}
+
+/* سطر قائمة الطعام: الاسم .......... السعر */
+.menu-row { display: flex; align-items: baseline; gap: .5rem; }
+.menu-row .leader { flex: 1; border-bottom: 2px dotted rgb(var(--line)); transform: translateY(-.3em); }
+
+@layer components {
+  .btn { @apply inline-flex items-center justify-center gap-2 rounded-lg px-5 py-2.5 font-semibold transition duration-150 active:scale-[.97] disabled:opacity-50 disabled:cursor-not-allowed; }
+  .btn-primary { @apply btn bg-brand text-on-brand hover:opacity-90; }
+  .btn-accent { @apply btn bg-accent text-[rgb(22_24_29)] hover:opacity-90; }
+  .btn-ghost { @apply btn border border-line hover:bg-line/40; }
+  .input { @apply w-full rounded-lg border border-line bg-surface px-3 py-2.5 placeholder:text-muted/70; }
+  .label { @apply mb-1 block text-sm font-medium; }
+  .card { @apply rounded-xl border border-line bg-surface; }
+  .input { @apply transition-shadow focus:shadow-[0_0_0_3px_rgb(var(--accent)/.35)]; }
+}
